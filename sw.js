@@ -1,7 +1,7 @@
 // Box Office offline support.
 // The app page is fetched fresh when online (so updates arrive) and served from the cache when offline.
 // Posters and fonts are kept on the device after the first view.
-const APP = "bo-app-v1", POSTERS = "bo-posters", FONTS = "bo-fonts";
+const APP = "bo-app-v2", POSTERS = "bo-posters", FONTS = "bo-fonts";
 const SHELL = ["./", "index.html", "manifest.json", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-180.png"];
 
 self.addEventListener("install", e => {
@@ -40,7 +40,7 @@ self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.hostname.endsWith("omdbapi.com")) return; // film lookups always go to the network
+  if (url.pathname.startsWith("/.netlify/")) return; // film lookups always go to the network
   if (url.hostname.includes("fonts.googleapis.com") || url.hostname.includes("fonts.gstatic.com")) {
     e.respondWith(cacheFirst(req, FONTS)); return;
   }

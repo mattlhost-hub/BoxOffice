@@ -559,27 +559,28 @@ async function saveSheet(){
 function drawAdd(step,found,err){
   S.open="__add";
   const body=step===1?`
-   <h2>Add a film</h2><p class="note" style="margin:4px 0 16px">Type the title and choose where it goes. Box Office looks up the year, director, cast, runtime and awards from OMDb.</p>
+   <h2>Add a film</h2><p class="note" style="margin:4px 0 16px">Type the title and choose where it goes. Box Office looks up the year, director, cast, runtime, poster and where to stream it. Offline, it saves the title and fills in the rest when you're back online.</p>
    <form id="af" class="form"><div class="f full"><label for="a-title">Title</label><input id="a-title" autocomplete="off" placeholder="e.g. Conclave" value="${esc(found?.typed||"")}" required></div></form>
    ${err?`<p class="note" style="color:var(--bad)">${esc(err)}</p>`:""}
-   <div class="actions"><button class="btn primary" id="aRank"${S.sample?"":" disabled"}>Add to Ranking</button><button class="btn" id="aWatch"${S.sample?"":" disabled"}>Add to Watchlist</button><button class="btn ghost" id="aCancel">Cancel</button></div>
-   ${S.sample?"":`<div class="form"><div class="f full"><label for="a-key">OMDb API key (free at omdbapi.com/apikey.aspx)</label><input id="a-key" autocomplete="off" placeholder="Paste your key once; it stays in this browser"></div></div><div class="actions"><button class="btn" id="aKey">Save key</button></div>`}`
+   <div class="actions"><button class="btn primary" id="aRank">Add to Ranking</button><button class="btn" id="aWatch">Add to Watchlist</button><button class="btn ghost" id="aCancel">Cancel</button></div>
+`
+
   :`<div class="sheet-head">${poster({title:found.title})}<div style="min-width:0"><h2>${esc(found.title)}</h2>
      <div class="meta" style="white-space:normal">${esc([found.year,found.type,found.runtime?found.runtime+" min":""].filter(Boolean).join(" · "))}</div>
      <div class="meta" style="white-space:normal">${esc(found.director?"Directed by "+found.director:"")}</div>
      <div class="meta" style="white-space:normal">${esc(found.cast||"")}</div>
      ${found.awards?`<div class="meta" style="white-space:normal">${esc(found.awards)}</div>`:""}</div></div>
-   ${found.confident?"":`<p class="note" style="color:var(--bad)">OMDb wasn't sure this is the right title. Go back and add the year to the title, or save and fix it later.</p>`}
+   ${found.confident||found.pending?"":`<p class="note" style="color:var(--bad)">This might not be the right title. Go back and add the year (for example "The Debut 2026"), or save and fix it later.</p>`}
    <form id="af" class="form">
      ${found.dest==="watchlist"?"":`<div class="f full"><label for="a-rating">Your rating out of 10</label><input id="a-rating" type="number" min="0" max="10" step="0.1" inputmode="decimal" placeholder="7.5" required></div>`}
      <div class="f full"><label for="a-rec">Did anyone recommend it?</label><input id="a-rec" autocomplete="off" placeholder="Leave empty if no one did" list="recs"></div>
      <datalist id="recs">${[...new Set(S.movies.flatMap(m=>(m.recommendedBy||"").split(",").map(x=>x.trim())).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
    </form>
-   <p class="note">${found.dest==="watchlist"?"Goes on your watchlist. The poster comes from OMDb when it has one.":`Logged as watched on ${esc(fmtDate(new Date().toISOString().slice(0,10)))}. The poster comes from OMDb when it has one.`}</p>
+   <p class="note">${found.dest==="watchlist"?found.pending?"You're offline, so it's saved with just the title for now. The details and poster fill in when you're back online.":"Goes on your watchlist.":`Logged as watched on ${esc(fmtDate(new Date().toISOString().slice(0,10)))}.${found.pending?" You're offline, so the details and poster fill in when you're back online.":""}`}</p>
    <div class="actions"><button class="btn primary" id="aSave">${found.dest==="watchlist"?"Add to my watchlist":"Add to my ranking"}</button><button class="btn ghost" id="aBack">Back</button></div>`;
   $("#layer").innerHTML=`<div class="scrim" id="scrim"></div><aside class="sheet" role="dialog" aria-modal="true" aria-label="Add a film"><button class="btn ghost x" id="close" aria-label="Close" style="float:right">✕</button>${body}</aside>`;
   $("#scrim").onclick=closeSheet;$("#close").onclick=closeSheet;document.addEventListener("keydown",escClose);
-  if(step===1){if($("#aKey"))$("#aKey").onclick=()=>{const k=$("#a-key").value.trim();if(!k){$("#a-key").focus();return}try{localStorage.setItem("boxoffice-omdb-key",k)}catch(e){}S.sample=omdb(k);drawAdd(1,found)};$("#aCancel").onclick=closeSheet;const go=dest=>lookup($("#a-title").value.trim(),dest);$("#aRank").onclick=()=>go("ranking");$("#aWatch").onclick=()=>go("watchlist");$("#af").onsubmit=e=>{e.preventDefault();go(found?.dest||"ranking")};setTimeout(()=>$("#a-title").focus(),0)}
+  if(step===1){$("#aCancel").onclick=closeSheet;const go=dest=>lookup($("#a-title").value.trim(),dest);$("#aRank").onclick=()=>go("ranking");$("#aWatch").onclick=()=>go("watchlist");$("#af").onsubmit=e=>{e.preventDefault();go(found?.dest||"ranking")};setTimeout(()=>$("#a-title").focus(),0)}
   else{$("#aBack").onclick=()=>drawAdd(1,found);const sv=()=>saveNew(found);$("#aSave").onclick=sv;$("#af").onsubmit=e=>{e.preventDefault();sv()};setTimeout(()=>($("#a-rating")||$("#a-rec")).focus(),0)}
 }
 async function lookup(typed,dest){
@@ -588,24 +589,20 @@ async function lookup(typed,dest){
   const later=()=>drawAdd(2,{typed,dest,title:typed,pending:true});
   if(!navigator.onLine)return later();
   try{const r=await S.sample.find(typed);drawAdd(2,{...r,typed,dest,title:r.title||typed})}
-  catch(e){if(e instanceof TypeError)return later();drawAdd(1,{typed,dest},e.message==="bad-key"?"OMDb didn't accept the API key. Check it and save it again.":e.message==="not-found"?"OMDb couldn't find that title. Check the spelling, or add the year.":"The lookup didn't work this time. Try again in a moment.")}
+  catch(e){if(e instanceof TypeError||e.message==="lookup-failed")return later();
+    drawAdd(1,{typed,dest},"Couldn't find that title. Check the spelling, or add the year (for example \"Fjord 2026\").")}
 }
-function omdb(key){return{async find(typed){
-  const m=typed.match(/^(.*?)[\s(]*((?:19|20)\d\d)\)?\s*$/);const t=m?m[1]:typed,y=m?m[2]:"";
-  const res=await fetch(`https://www.omdbapi.com/?apikey=${encodeURIComponent(key)}&t=${encodeURIComponent(t)}${y?"&y="+y:""}`);
-  if(res.status===401)throw new Error("bad-key");
-  const d=await res.json();if(d.Response!=="True"){throw new Error(/key/i.test(d.Error||"")?"bad-key":"not-found")}
-  const clean=v=>v&&v!=="N/A"?v:"";const g=clean(d.Genre).toLowerCase();
-  const type=d.Type==="series"?(g.includes("documentary")?"Docu-series":"TV Series"):g.includes("documentary")?"Documentary":g.includes("musical")?"Musical":"Movie";
-  return{title:clean(d.Title),year:parseInt(d.Year,10)||null,type,director:clean(d.Director)||clean(d.Writer),cast:clean(d.Actors),
-    runtime:parseInt(d.Runtime,10)||null,awards:clean(d.Awards),basedOn:"",genres:clean(d.Genre),poster:/^https:/.test(d.Poster||"")?d.Poster:"",
-    confident:t.trim().toLowerCase()===clean(d.Title).toLowerCase()}}}}
+const lookupService={async find(typed){
+  const res=await fetch("/.netlify/functions/lookup?q="+encodeURIComponent(typed));
+  let d={};try{d=await res.json()}catch(e){}
+  if(!res.ok)throw new Error(d.error||"lookup-failed");
+  return d}};
 async function saveNew(f){
   const wl=f.dest==="watchlist";let rating=null;
   if(!wl){const rv=$("#a-rating").value.trim();if(rv===""){$("#a-rating").focus();toast("Add your rating");return}
     rating=Math.max(0,Math.min(10,parseFloat(rv.replace(",","."))));if(!Number.isFinite(rating)){$("#a-rating").focus();toast("Type a number from 0 to 10");return}}
   const data={...BLANK,title:f.title,year:Number.isFinite(+f.year)&&f.year?+f.year:null,type:TYPES.includes(f.type)?f.type:"Movie",director:f.director||"",cast:f.cast||"",
-    runtime:Number.isFinite(+f.runtime)&&f.runtime?+f.runtime:null,awards:f.awards||"",poster:f.poster||"",basedOn:f.basedOn||"",genres:f.genres||"",
+    runtime:Number.isFinite(+f.runtime)&&f.runtime?+f.runtime:null,awards:f.awards||"",poster:f.poster||"",basedOn:f.basedOn||"",genres:f.genres||"",synopsis:f.synopsis||"",...(f.jw?{jw:f.jw}:{}),...(f.streaming?{streaming:f.streaming}:{}),
     rating,recommendedBy:$("#a-rec").value.trim(),...(f.pending?{pending:true}:{}),watched:wl?null:new Date().toISOString().slice(0,10),status:wl?"watchlist":"watched",addedAt:new Date().toISOString()};
   let id=f.title.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"film";let b=id,i=2;while(S.movies.some(m=>m.id===id))id=b+"-"+i++;
   closeSheet();
@@ -648,14 +645,13 @@ render();
   if(!localStorage.getItem(STORE))try{localStorage.setItem(STORE,JSON.stringify(state))}catch(e){}
   db.collection("movies").onSnapshot(snap=>{S.movies=snap.docs.map(d=>({...d.data(),id:d.id}));S.loaded=true;S.error=null;render()});
   db.collection("picks").onSnapshot(snap=>{S.picks=snap.docs.map(d=>({...d.data(),id:d.id}));if(S.loaded)render()});
-  let key=null;try{key=localStorage.getItem("boxoffice-omdb-key")}catch(e){}
-  if(key)S.sample=omdb(key);
+  S.sample=lookupService;
   onlineJobs();
 })();
 
 /* ---------- offline app (PWA) ---------- */
 if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("sw.js").catch(()=>{});
-let jobsRunning=false;
+var jobsRunning=false;
 async function onlineJobs(){
   if(!navigator.onLine||!S.db||jobsRunning)return;jobsRunning=true;
   try{
@@ -663,7 +659,8 @@ async function onlineJobs(){
     if(S.sample)for(const m of S.movies.filter(m=>m.pending)){
       try{const r=await S.sample.find(m.title);const {id,...rest}=m;const keep=k=>rest[k]||r[k]||"";
         await S.db.collection("movies").doc(id).set({...rest,title:r.title||rest.title,year:rest.year||+r.year||null,type:TYPES.includes(r.type)?r.type:rest.type,
-          director:keep("director"),cast:keep("cast"),awards:keep("awards"),basedOn:keep("basedOn"),genres:keep("genres"),runtime:rest.runtime||+r.runtime||null,poster:rest.poster||r.poster||"",pending:false});
+          director:keep("director"),cast:keep("cast"),awards:keep("awards"),basedOn:keep("basedOn"),genres:keep("genres"),synopsis:keep("synopsis"),runtime:rest.runtime||+r.runtime||null,poster:rest.poster||r.poster||"",
+          ...(r.jw?{jw:r.jw}:{}),...(r.streaming?{streaming:r.streaming}:{}),pending:false});
         toast(`Filled in ${r.title||m.title}`)}catch(e){}}
     // keep every poster saved on this device for offline use
     if("caches" in window){const c=await caches.open("bo-posters");
