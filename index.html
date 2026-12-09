@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Box Office</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#140d12"><link rel="apple-touch-icon" href="icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Box Office">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Limelight&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
@@ -584,8 +585,10 @@ function drawAdd(step,found,err){
 async function lookup(typed,dest){
   if(!typed){$("#a-title").focus();return}
   const btn=dest==="watchlist"?$("#aWatch"):$("#aRank");$("#aRank").disabled=$("#aWatch").disabled=true;btn.textContent="Looking it up…";
+  const later=()=>drawAdd(2,{typed,dest,title:typed,pending:true});
+  if(!navigator.onLine)return later();
   try{const r=await S.sample.find(typed);drawAdd(2,{...r,typed,dest,title:r.title||typed})}
-  catch(e){drawAdd(1,{typed,dest},e.message==="bad-key"?"OMDb didn't accept the API key. Check it and save it again.":e.message==="not-found"?"OMDb couldn't find that title. Check the spelling, or add the year.":"The lookup didn't work this time. Try again in a moment.")}
+  catch(e){if(e instanceof TypeError)return later();drawAdd(1,{typed,dest},e.message==="bad-key"?"OMDb didn't accept the API key. Check it and save it again.":e.message==="not-found"?"OMDb couldn't find that title. Check the spelling, or add the year.":"The lookup didn't work this time. Try again in a moment.")}
 }
 function omdb(key){return{async find(typed){
   const m=typed.match(/^(.*?)[\s(]*((?:19|20)\d\d)\)?\s*$/);const t=m?m[1]:typed,y=m?m[2]:"";
@@ -603,10 +606,10 @@ async function saveNew(f){
     rating=Math.max(0,Math.min(10,parseFloat(rv.replace(",","."))));if(!Number.isFinite(rating)){$("#a-rating").focus();toast("Type a number from 0 to 10");return}}
   const data={...BLANK,title:f.title,year:Number.isFinite(+f.year)&&f.year?+f.year:null,type:TYPES.includes(f.type)?f.type:"Movie",director:f.director||"",cast:f.cast||"",
     runtime:Number.isFinite(+f.runtime)&&f.runtime?+f.runtime:null,awards:f.awards||"",poster:f.poster||"",basedOn:f.basedOn||"",genres:f.genres||"",
-    rating,recommendedBy:$("#a-rec").value.trim(),watched:wl?null:new Date().toISOString().slice(0,10),status:wl?"watchlist":"watched",addedAt:new Date().toISOString()};
+    rating,recommendedBy:$("#a-rec").value.trim(),...(f.pending?{pending:true}:{}),watched:wl?null:new Date().toISOString().slice(0,10),status:wl?"watchlist":"watched",addedAt:new Date().toISOString()};
   let id=f.title.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"film";let b=id,i=2;while(S.movies.some(m=>m.id===id))id=b+"-"+i++;
   closeSheet();
-  try{await S.db.collection("movies").doc(id).set(data);toast(`Added ${f.title} to your ${wl?"watchlist":"ranking"}`)}catch(e){toast("Couldn't save: "+(e.message||e.code))}
+  try{await S.db.collection("movies").doc(id).set(data);toast(f.pending?`Added ${f.title}. Details and poster will fill in when you're back online`:`Added ${f.title} to your ${wl?"watchlist":"ranking"}`)}catch(e){toast("Couldn't save: "+(e.message||e.code))}
 }
 $("#addBtn").onclick=()=>drawAdd(1);
 
@@ -647,7 +650,27 @@ render();
   db.collection("picks").onSnapshot(snap=>{S.picks=snap.docs.map(d=>({...d.data(),id:d.id}));if(S.loaded)render()});
   let key=null;try{key=localStorage.getItem("boxoffice-omdb-key")}catch(e){}
   if(key)S.sample=omdb(key);
+  onlineJobs();
 })();
+
+/* ---------- offline app (PWA) ---------- */
+if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+let jobsRunning=false;
+async function onlineJobs(){
+  if(!navigator.onLine||!S.db||jobsRunning)return;jobsRunning=true;
+  try{
+    // fill in films added while offline
+    if(S.sample)for(const m of S.movies.filter(m=>m.pending)){
+      try{const r=await S.sample.find(m.title);const {id,...rest}=m;const keep=k=>rest[k]||r[k]||"";
+        await S.db.collection("movies").doc(id).set({...rest,title:r.title||rest.title,year:rest.year||+r.year||null,type:TYPES.includes(r.type)?r.type:rest.type,
+          director:keep("director"),cast:keep("cast"),awards:keep("awards"),basedOn:keep("basedOn"),genres:keep("genres"),runtime:rest.runtime||+r.runtime||null,poster:rest.poster||r.poster||"",pending:false});
+        toast(`Filled in ${r.title||m.title}`)}catch(e){}}
+    // keep every poster saved on this device for offline use
+    if("caches" in window){const c=await caches.open("bo-posters");
+      for(const u of new Set([...S.movies,...S.picks].map(m=>m.poster).filter(Boolean))){try{if(!(await c.match(u))){const r=await fetch(u,/^https?:/.test(u)?{mode:"no-cors"}:{});if(r.ok||r.type==="opaque")await c.put(u,r)}}catch(e){}}}
+  }finally{jobsRunning=false}}
+addEventListener("online",()=>{toast("Back online");onlineJobs()});
+addEventListener("offline",()=>toast("You're offline. Everything still works, and new films fill in when you're back"));
 </script>
 
 </body></html>

@@ -6,8 +6,12 @@ This is the standalone version. It runs in any browser with no sign-in and no se
 
 - `index.html`: the whole app, including the starting film list
 - `posters/`: poster images
+- `manifest.json`, `sw.js`, `icons/`: let it install as an app and work offline
 
 ## How it works
+
+- **As an app on your phone:** open the GitHub Pages address in Safari, tap Share, then Add to Home Screen. It opens full screen with the popcorn icon and works offline once you've opened it online.
+- **Offline:** your list, posters and fonts are kept on the device. Films you add offline are saved with just the title, and their details and poster fill in automatically when you're back online. Updates pushed to GitHub arrive the next time you open the app online.
 
 - **Opening it:** double-click `index.html`, or open the GitHub Pages address once Pages is turned on.
 - **Saving:** films are saved in the browser you use. Each browser or device keeps its own copy.
