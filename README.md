@@ -17,6 +17,7 @@ This is the standalone version. It runs in any browser with no sign-in and no se
 - **Saving:** films are saved in the browser you use. Each browser or device keeps its own copy.
 - **Backups:** use **Export backup** and **Import backup** at the bottom of the page to save your list to a file or move it to another device.
 - **Adding films:** details, posters and NL/FR streaming come from JustWatch, through a small Netlify function (`netlify/functions/lookup.mjs`). No API key needed. Added offline, a film is saved by title and filled in when you're back online.
+- **Sharing with friends:** send them the `/friends/` address (for example `https://YOUR-SITE.netlify.app/friends/`). It opens the same app with an empty list, saved separately in their browser, with no starting films and no "Picked for you" shelf. They add it to their home screen from that page.
 - **Hosting:** deployed on Netlify from this repo (`netlify.toml`).
 - **Streaming info:** the "where to watch" details for NL and FR were last checked on 1 December 2026 and don't update automatically.
 

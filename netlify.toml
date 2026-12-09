@@ -6,3 +6,19 @@
   for = "/sw.js"
   [headers.values]
     Cache-Control = "no-cache"
+
+# Friends link: the same app at /friends/, starting empty with its own storage.
+[[redirects]]
+  from = "/friends"
+  to = "/friends/"
+  status = 301
+
+[[redirects]]
+  from = "/friends/manifest.json"
+  to = "/manifest-friends.json"
+  status = 200
+
+[[redirects]]
+  from = "/friends/*"
+  to = "/:splat"
+  status = 200

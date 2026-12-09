@@ -263,6 +263,8 @@ main{position:relative;z-index:1}
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// The /friends/ link opens an empty copy with its own storage: no starting films, never touched by seed updates.
+const FRIEND=/^\/friends(\/|$)/.test(location.pathname);
 const S={movies:[],picks:[],db:null,sample:null,loaded:false,error:null,sort:"rating",type:"All",q:"",mode:"wall",open:null,film:null};
 const TYPES=["Movie","TV Series","Documentary","Docu-series","Musical"];
 const BLANK={title:"",type:"Movie",year:null,director:"",cast:"",basedOn:"",awards:"",rating:null,recommendedBy:"",watched:null,status:"watched",genres:"",runtime:null,synopsis:"",notes:""};
@@ -332,7 +334,7 @@ function renderHome(main){
       ${b?`<span class="because">Because you gave ${esc(b.title)} ${fmt(b.rating)}</span>`:""}${svcLine(p)}
       <span class="pick-actions"><button class="btn" data-pickact="add" data-pick="${esc(p.id)}">+ Watchlist</button><button class="btn ghost" data-pickact="skip" data-pick="${esc(p.id)}">Not for me</button></span></div>`};
   main.innerHTML=
-    shelf("picks","Picked for you","Films and series chosen from what you rate highest, with where to stream them.",picks.length?picks.map(pickTile).join(""):`<div class="empty-shelf">New picks arrive with the next update (1st and 15th of the month).</div>`,{big:true})+
+    (FRIEND?"":shelf("picks","Picked for you","Films and series chosen from what you rate highest, with where to stream them.",picks.length?picks.map(pickTile).join(""):`<div class="empty-shelf">New picks arrive with the next update (1st and 15th of the month).</div>`,{big:true}))+
     shelf("top","Your top 10","",top.map((m,i)=>tile(m,{big:i+1})).join(""),{big:true})+
     (ready.length?shelf("ready","Ready to stream from your watchlist","On Netflix, Disney+, Canal+ or Prime Video in NL or FR right now.",ready.map(m=>tile(m,{score:false,sub:svcLine(m)})).join("")):"")+
     shelf("recent","Recently watched","",recent.map(m=>tile(m,{sub:`<span class="m">${esc(fmtDate(m.watched))}</span>`})).join(""))+
@@ -611,7 +613,7 @@ async function saveNew(f){
 $("#addBtn").onclick=()=>drawAdd(1);
 
 /* ---------- storage (this browser) ---------- */
-const STORE="boxoffice-data";
+const STORE=FRIEND?"boxoffice-friend":"boxoffice-data";
 function localDB(state){
   const subs={};const save=()=>{try{localStorage.setItem(STORE,JSON.stringify(state))}catch(e){toast("Couldn't save in this browser: storage is full or blocked")}};
   const snap=c=>({docs:Object.entries(state[c]||{}).map(([id,d])=>({id,data:()=>d}))});
@@ -637,9 +639,10 @@ addEventListener("hashchange",()=>{closeFilm();render();scrollTo(0,0)});
 render();
 (async()=>{
   let state=null;try{state=JSON.parse(localStorage.getItem(STORE)||"null")}catch(e){}
-  if(state){try{const sj=JSON.parse($("#seed").textContent),sv=sj.v||1;if((state.seedV||1)<sv){const seed=expandSeed(sj);
+  if(state&&!FRIEND){try{const sj=JSON.parse($("#seed").textContent),sv=sj.v||1;if((state.seedV||1)<sv){const seed=expandSeed(sj);
     for(const c of ["movies","picks"]){state[c]=state[c]||{};for(const id in seed[c])if(!(id in state[c]))state[c][id]=seed[c][id]}
     state.seedV=sv;localStorage.setItem(STORE,JSON.stringify(state))}}catch(e){}}
+  if(!state&&FRIEND)state={movies:{},picks:{}};
   if(!state){try{const sj=JSON.parse($("#seed").textContent);state=expandSeed(sj);state.seedV=sj.v||1}catch(e){S.error="Couldn't load the starting film list.";render();return}}
   const db=localDB(state);S.db=db;
   if(!localStorage.getItem(STORE))try{localStorage.setItem(STORE,JSON.stringify(state))}catch(e){}
