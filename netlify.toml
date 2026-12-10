@@ -8,11 +8,9 @@
     Cache-Control = "no-cache"
 
 # Friends link: the same app at /friends/, starting empty with its own storage.
-[[redirects]]
-  from = "/friends"
-  to = "/friends/"
-  status = 301
-
+# No "/friends" -> "/friends/" 301 here: Netlify ignores the trailing slash when
+# matching, so that rule redirected /friends/ to itself forever. index.html adds
+# the slash itself instead.
 [[redirects]]
   from = "/friends/manifest.json"
   to = "/manifest-friends.json"
