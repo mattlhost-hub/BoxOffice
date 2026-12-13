@@ -559,11 +559,15 @@ async function saveSheet(){
 }
 
 /* ---------- add flow ---------- */
+const normT=t=>(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"");
+function findDup(f){const t=normT(f.title),ty=normT(f.typed);if(!t&&!ty)return null;
+  return S.movies.find(m=>(f.jw&&m.jw===f.jw)||([t,ty].includes(normT(m.title))&&(!f.year||!m.year||+m.year===+f.year)))||null}
+function dupNote(m){return m?`<p class="note" style="color:var(--bad);font-weight:600;margin:8px 0 0">Already in your collection: ${esc(m.title)}${m.year?` (${m.year})`:""} is ${m.status==="watchlist"?"on your watchlist":`in your ranking, rated ${fmt(m.rating)}`}.</p>`:""}
 function drawAdd(step,found,err){
   S.open="__add";
   const body=step===1?`
    <h2>Add a film</h2><p class="note" style="margin:4px 0 16px">Type the title and choose where it goes. Box Office looks up the year, director, cast, runtime, poster and where to stream it. Offline, it saves the title and fills in the rest when you're back online.</p>
-   <form id="af" class="form"><div class="f full"><label for="a-title">Title</label><input id="a-title" autocomplete="off" placeholder="e.g. Conclave" value="${esc(found?.typed||"")}" required></div></form>
+   <form id="af" class="form"><div class="f full"><label for="a-title">Title</label><input id="a-title" autocomplete="off" placeholder="e.g. Conclave" value="${esc(found?.typed||"")}" required><div id="aDup"></div></div></form>
    ${err?`<p class="note" style="color:var(--bad)">${esc(err)}</p>`:""}
    <div class="actions"><button class="btn primary" id="aRank">Add to Ranking</button><button class="btn" id="aWatch">Add to Watchlist</button><button class="btn ghost" id="aCancel">Cancel</button></div>
 `
@@ -573,6 +577,7 @@ function drawAdd(step,found,err){
      <div class="meta" style="white-space:normal">${esc(found.director?"Directed by "+found.director:"")}</div>
      <div class="meta" style="white-space:normal">${esc(found.cast||"")}</div>
      ${found.awards?`<div class="meta" style="white-space:normal">${esc(found.awards)}</div>`:""}</div></div>
+   ${dupNote(findDup(found))}
    ${found.confident||found.pending?"":`<p class="note" style="color:var(--bad)">This might not be the right title. Go back and add the year (for example "The Debut 2026"), or save and fix it later.</p>`}
    <form id="af" class="form">
      ${found.dest==="watchlist"?"":`<div class="f full"><label for="a-rating">Your rating out of 10</label><input id="a-rating" type="text" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9])?" placeholder="7.5" required></div>`}
@@ -580,10 +585,10 @@ function drawAdd(step,found,err){
      <datalist id="recs">${[...new Set(S.movies.flatMap(m=>(m.recommendedBy||"").split(",").map(x=>x.trim())).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
    </form>
    <p class="note">${found.dest==="watchlist"?found.pending?"You're offline, so it's saved with just the title for now. The details and poster fill in when you're back online.":"Goes on your watchlist.":`Logged as watched on ${esc(fmtDate(new Date().toISOString().slice(0,10)))}.${found.pending?" You're offline, so the details and poster fill in when you're back online.":""}`}</p>
-   <div class="actions"><button class="btn primary" id="aSave">${found.dest==="watchlist"?"Add to my watchlist":"Add to my ranking"}</button><button class="btn ghost" id="aBack">Back</button></div>`;
+   <div class="actions"><button class="btn primary" id="aSave">${findDup(found)?"Add anyway":found.dest==="watchlist"?"Add to my watchlist":"Add to my ranking"}</button><button class="btn ghost" id="aBack">Back</button></div>`;
   $("#layer").innerHTML=`<div class="scrim" id="scrim"></div><aside class="sheet" role="dialog" aria-modal="true" aria-label="Add a film"><button class="btn ghost x" id="close" aria-label="Close" style="float:right">✕</button>${body}</aside>`;
   $("#scrim").onclick=closeSheet;$("#close").onclick=closeSheet;document.addEventListener("keydown",escClose);
-  if(step===1){$("#aCancel").onclick=closeSheet;const go=dest=>lookup($("#a-title").value.trim(),dest);$("#aRank").onclick=()=>go("ranking");$("#aWatch").onclick=()=>go("watchlist");$("#af").onsubmit=e=>{e.preventDefault();go(found?.dest||"ranking")};setTimeout(()=>$("#a-title").focus(),0)}
+  if(step===1){const chk=()=>{$("#aDup").innerHTML=dupNote(findDup({title:$("#a-title").value}))};$("#a-title").oninput=chk;chk();$("#aCancel").onclick=closeSheet;const go=dest=>lookup($("#a-title").value.trim(),dest);$("#aRank").onclick=()=>go("ranking");$("#aWatch").onclick=()=>go("watchlist");$("#af").onsubmit=e=>{e.preventDefault();go(found?.dest||"ranking")};setTimeout(()=>$("#a-title").focus(),0)}
   else{$("#aBack").onclick=()=>drawAdd(1,found);const sv=()=>saveNew(found);$("#aSave").onclick=sv;$("#af").onsubmit=e=>{e.preventDefault();sv()};setTimeout(()=>($("#a-rating")||$("#a-rec")).focus(),0)}
 }
 async function lookup(typed,dest){
