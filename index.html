@@ -560,8 +560,12 @@ async function saveSheet(){
 
 /* ---------- add flow ---------- */
 const normT=t=>(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"");
-function findDup(f){const t=normT(f.title),ty=normT(f.typed);if(!t&&!ty)return null;
-  return S.movies.find(m=>(f.jw&&m.jw===f.jw)||([t,ty].includes(normT(m.title))&&(!f.year||!m.year||+m.year===+f.year)))||null}
+const isSeries=f=>/series/i.test(f?.type||"");
+const seasonOf=t=>{const m=String(t||"").match(/^(.*?)[\s,:-]+(?:s|season|saison)\s*(\d{1,2})$/i);return m?{show:m[1].trim(),season:+m[2]}:null};
+function findDup(f){
+  if(f.season){const t=normT(`${f.title} S${f.season}`);return S.movies.find(m=>normT(m.title)===t||(f.jw&&m.jw===f.jw&&+m.season===+f.season))||null}
+  const t=normT(f.title),ty=normT(f.typed);if(!t&&!ty)return null;
+  return S.movies.find(m=>(f.jw&&m.jw===f.jw&&!m.season)||([t,ty].includes(normT(m.title))&&(!f.year||!m.year||+m.year===+f.year)))||null}
 function dupNote(m){return m?`<p class="note" style="color:var(--bad);font-weight:600;margin:8px 0 0">Already in your collection: ${esc(m.title)}${m.year?` (${m.year})`:""} is ${m.status==="watchlist"?"on your watchlist":`in your ranking, rated ${fmt(m.rating)}`}.</p>`:""}
 function drawAdd(step,found,err){
   S.open="__add";
@@ -577,26 +581,28 @@ function drawAdd(step,found,err){
      <div class="meta" style="white-space:normal">${esc(found.director?"Directed by "+found.director:"")}</div>
      <div class="meta" style="white-space:normal">${esc(found.cast||"")}</div>
      ${found.awards?`<div class="meta" style="white-space:normal">${esc(found.awards)}</div>`:""}</div></div>
-   ${dupNote(findDup(found))}
+   <div id="aDup2">${dupNote(findDup(isSeries(found)?{...found,season:found.season||1}:found))}</div>
    ${found.confident||found.pending?"":`<p class="note" style="color:var(--bad)">This might not be the right title. Go back and add the year (for example "The Debut 2026"), or save and fix it later.</p>`}
    <form id="af" class="form">
+     ${isSeries(found)&&!found.pending?`<div class="f full"><label for="a-season">Which season? Each season is its own entry</label><input id="a-season" type="text" inputmode="numeric" autocomplete="off" value="${found.season||1}" required></div>`:""}
      ${found.dest==="watchlist"?"":`<div class="f full"><label for="a-rating">Your rating out of 10</label><input id="a-rating" type="text" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9])?" placeholder="7.5" required></div>`}
      <div class="f full"><label for="a-rec">Did anyone recommend it?</label><input id="a-rec" autocomplete="off" placeholder="Leave empty if no one did" list="recs"></div>
      <datalist id="recs">${[...new Set(S.movies.flatMap(m=>(m.recommendedBy||"").split(",").map(x=>x.trim())).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
    </form>
    <p class="note">${found.dest==="watchlist"?found.pending?"You're offline, so it's saved with just the title for now. The details and poster fill in when you're back online.":"Goes on your watchlist.":`Logged as watched on ${esc(fmtDate(new Date().toISOString().slice(0,10)))}.${found.pending?" You're offline, so the details and poster fill in when you're back online.":""}`}</p>
-   <div class="actions"><button class="btn primary" id="aSave">${findDup(found)?"Add anyway":found.dest==="watchlist"?"Add to my watchlist":"Add to my ranking"}</button><button class="btn ghost" id="aBack">Back</button></div>`;
+   <div class="actions"><button class="btn primary" id="aSave">${findDup(isSeries(found)?{...found,season:found.season||1}:found)?"Add anyway":found.dest==="watchlist"?"Add to my watchlist":"Add to my ranking"}</button><button class="btn ghost" id="aBack">Back</button></div>`;
   $("#layer").innerHTML=`<div class="scrim" id="scrim"></div><aside class="sheet" role="dialog" aria-modal="true" aria-label="Add a film"><button class="btn ghost x" id="close" aria-label="Close" style="float:right">✕</button>${body}</aside>`;
   $("#scrim").onclick=closeSheet;$("#close").onclick=closeSheet;document.addEventListener("keydown",escClose);
   if(step===1){const chk=()=>{$("#aDup").innerHTML=dupNote(findDup({title:$("#a-title").value}))};$("#a-title").oninput=chk;chk();$("#aCancel").onclick=closeSheet;const go=dest=>lookup($("#a-title").value.trim(),dest);$("#aRank").onclick=()=>go("ranking");$("#aWatch").onclick=()=>go("watchlist");$("#af").onsubmit=e=>{e.preventDefault();go(found?.dest||"ranking")};setTimeout(()=>$("#a-title").focus(),0)}
-  else{$("#aBack").onclick=()=>drawAdd(1,found);const sv=()=>saveNew(found);$("#aSave").onclick=sv;$("#af").onsubmit=e=>{e.preventDefault();sv()};setTimeout(()=>($("#a-rating")||$("#a-rec")).focus(),0)}
+  else{$("#aBack").onclick=()=>drawAdd(1,found);if($("#a-season"))$("#a-season").oninput=()=>{const n=parseInt($("#a-season").value,10);const d=findDup({...found,season:n>0?n:1});$("#aDup2").innerHTML=dupNote(d);$("#aSave").textContent=d?"Add anyway":found.dest==="watchlist"?"Add to my watchlist":"Add to my ranking"};const sv=()=>saveNew(found);$("#aSave").onclick=sv;$("#af").onsubmit=e=>{e.preventDefault();sv()};setTimeout(()=>($("#a-rating")||$("#a-rec")).focus(),0)}
 }
 async function lookup(typed,dest){
   if(!typed){$("#a-title").focus();return}
+  const so=seasonOf(typed),season=so?so.season:null;if(so)typed=so.show;
   const btn=dest==="watchlist"?$("#aWatch"):$("#aRank");$("#aRank").disabled=$("#aWatch").disabled=true;btn.textContent="Looking it up…";
-  const later=()=>drawAdd(2,{typed,dest,title:typed,pending:true});
+  const later=()=>drawAdd(2,{typed,dest,title:season?`${typed} S${season}`:typed,pending:true});
   if(!navigator.onLine)return later();
-  try{const r=await S.sample.find(typed);drawAdd(2,{...r,typed,dest,title:r.title||typed})}
+  try{const r=await S.sample.find(typed);drawAdd(2,{...r,typed,dest,title:r.title||typed,...(season?{season,type:isSeries(r)?r.type:"TV Series"}:{})})}
   catch(e){if(e instanceof TypeError||e.message==="lookup-failed")return later();
     drawAdd(1,{typed,dest},"Couldn't find that title. Check the spelling, or add the year (for example \"Fjord 2026\").")}
 }
@@ -609,7 +615,9 @@ async function saveNew(f){
   const wl=f.dest==="watchlist";let rating=null;
   if(!wl){const rv=$("#a-rating").value.trim();if(rv===""){$("#a-rating").focus();toast("Add your rating");return}
     rating=score(rv);if(!Number.isFinite(rating)){$("#a-rating").focus();toast("Type a number from 0 to 10");return}}
-  const data={...BLANK,title:f.title,year:Number.isFinite(+f.year)&&f.year?+f.year:null,type:TYPES.includes(f.type)?f.type:"Movie",director:f.director||"",cast:f.cast||"",
+  let season=null;if(isSeries(f)&&$("#a-season")){season=parseInt($("#a-season").value,10);if(!(season>0&&season<100)){$("#a-season").focus();toast("Type the season number");return}
+    f={...f,title:`${f.title} S${season}`}}else if(f.season)season=f.season;
+  const data={...BLANK,...(season?{season}:{}),title:f.title,year:Number.isFinite(+f.year)&&f.year?+f.year:null,type:TYPES.includes(f.type)?f.type:"Movie",director:f.director||"",cast:f.cast||"",
     runtime:Number.isFinite(+f.runtime)&&f.runtime?+f.runtime:null,awards:f.awards||"",poster:f.poster||"",basedOn:f.basedOn||"",genres:f.genres||"",synopsis:f.synopsis||"",...(f.jw?{jw:f.jw}:{}),...(f.streaming?{streaming:f.streaming}:{}),
     rating,recommendedBy:$("#a-rec").value.trim(),...(f.pending?{pending:true}:{}),watched:wl?null:new Date().toISOString().slice(0,10),status:wl?"watchlist":"watched",addedAt:new Date().toISOString()};
   let id=f.title.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"film";let b=id,i=2;while(S.movies.some(m=>m.id===id))id=b+"-"+i++;
@@ -712,8 +720,8 @@ async function onlineJobs(){
   try{
     // fill in films added while offline
     if(S.sample)for(const m of S.movies.filter(m=>m.pending)){
-      try{const r=await S.sample.find(m.title);const {id,...rest}=m;const keep=k=>rest[k]||r[k]||"";
-        await S.db.collection("movies").doc(id).set({...rest,title:r.title||rest.title,year:rest.year||+r.year||null,type:TYPES.includes(r.type)?r.type:rest.type,
+      try{const so=seasonOf(m.title);if(so&&!m.season)m.season=so.season;const r=await S.sample.find(so?so.show:m.title);const {id,...rest}=m;const keep=k=>rest[k]||r[k]||"";
+        await S.db.collection("movies").doc(id).set({...rest,title:rest.season&&r.title?`${r.title} S${rest.season}`:(r.title||rest.title),year:rest.year||+r.year||null,type:rest.season?(isSeries(r)?r.type:"TV Series"):TYPES.includes(r.type)?r.type:rest.type,
           director:keep("director"),cast:keep("cast"),awards:keep("awards"),basedOn:keep("basedOn"),genres:keep("genres"),synopsis:keep("synopsis"),runtime:rest.runtime||+r.runtime||null,poster:rest.poster||r.poster||"",
           ...(r.jw?{jw:r.jw}:{}),...(r.streaming?{streaming:r.streaming}:{}),pending:false});
         toast(`Filled in ${r.title||m.title}`)}catch(e){}}
