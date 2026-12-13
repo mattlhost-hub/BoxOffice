@@ -270,6 +270,7 @@ const TYPES=["Movie","TV Series","Documentary","Docu-series","Musical"];
 const BLANK={title:"",type:"Movie",year:null,director:"",cast:"",basedOn:"",awards:"",rating:null,recommendedBy:"",watched:null,status:"watched",genres:"",runtime:null,synopsis:"",notes:""};
 try{const p=JSON.parse(localStorage.getItem("reel-prefs")||"{}");Object.assign(S,{sort:p.sort||S.sort,type:p.type||S.type,mode:p.mode||S.mode})}catch(e){}
 function savePrefs(){try{localStorage.setItem("reel-prefs",JSON.stringify({sort:S.sort,type:S.type,mode:S.mode}))}catch(e){}}
+const score=v=>{const n=parseFloat(String(v??"").trim().replace(",","."));return Number.isFinite(n)?Math.round(Math.max(0,Math.min(10,n))*10)/10:NaN};
 const fmt=v=>v==null?"–":(Math.round(v*10)/10).toFixed(1);
 const fmtDate=d=>d?new Date(d+"T12:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}):"";
 const today=()=>new Date().toISOString().slice(0,10);
@@ -439,9 +440,9 @@ function drawFilm(){
   $("#fBack").onclick=closeFilm;document.addEventListener("keydown",filmKey);
   $("#fEdit")?.addEventListener("click",()=>openSheet(m.id));
   $("#fSeen")?.addEventListener("click",()=>{$("#fActs").innerHTML=`<form id="seenF" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-     <label for="seenR" style="color:#fff;font-weight:600">Your rating</label><input id="seenR" type="number" min="0" max="10" step="0.1" inputmode="decimal" placeholder="7.5" style="width:90px;padding:8px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.3);color:#fff">
+     <label for="seenR" style="color:#fff;font-weight:600">Your rating</label><input id="seenR" type="text" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9])?" placeholder="7.5" style="width:90px;padding:8px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.3);color:#fff">
      <button class="btn primary">Move to Ranking</button></form>`;$("#seenR").focus();
-    $("#seenF").onsubmit=async e=>{e.preventDefault();const r=parseFloat($("#seenR").value.replace(",","."));if(!Number.isFinite(r)){$("#seenR").focus();return}
+    $("#seenF").onsubmit=async e=>{e.preventDefault();const r=score($("#seenR").value);if(!Number.isFinite(r)){$("#seenR").focus();return}
       try{await writeMovie(m.id,{status:"watched",rating:Math.max(0,Math.min(10,r)),watched:today()});toast(`${m.title} moved to your ranking`)}catch(err){toast("Couldn't save: "+(err.message||err.code))}}});
   $("#filmLayer").querySelectorAll("[data-pickact]").forEach(b=>b.onclick=()=>pickAction(b.dataset.pick,b.dataset.pickact));
   tint(m);setTimeout(()=>$("#fBack")?.focus(),0);
@@ -523,7 +524,7 @@ function closeSheet(){S.open=null;$("#layer").innerHTML="";document.removeEventL
 function escClose(e){if(e.key==="Escape")closeSheet()}
 function drawSheet(){
   const m={...BLANK,...S.movies.find(x=>x.id===S.open)};if(!S.movies.find(x=>x.id===S.open))return closeSheet();
-  const f=(k,label,type="text",cls="")=>`<div class="f ${cls}"><label for="f-${k}">${label}</label><input id="f-${k}" name="${k}" type="${type}" value="${esc(m[k]??"")}"${k==="rating"?' step="0.1" min="0" max="10" inputmode="decimal"':type==="number"?' step="1" min="0" inputmode="numeric"':""}></div>`;
+  const f=(k,label,type="text",cls="")=>`<div class="f ${cls}"><label for="f-${k}">${label}</label><input id="f-${k}" name="${k}" type="${type}" value="${esc(m[k]??"")}"${k==="rating"?' inputmode="decimal" autocomplete="off" placeholder="7.5"':type==="number"?' step="1" min="0" inputmode="numeric"':""}></div>`;
   const typeOpts=[...new Set([...TYPES,m.type].filter(Boolean))];
   $("#layer").innerHTML=`<div class="scrim" id="scrim"></div><aside class="sheet" role="dialog" aria-modal="true" aria-label="Edit ${esc(m.title)}">
    <div class="sheet-head">${poster(m)}<div style="min-width:0"><h2>Edit ${esc(m.title)}</h2></div><button class="btn ghost x" id="close" aria-label="Close">✕</button></div>
@@ -531,7 +532,7 @@ function drawSheet(){
      <div class="f full"><label for="f-title">Title</label><input id="f-title" name="title" value="${esc(m.title)}" required></div>
      <div class="f"><label for="f-status">Status</label><select id="f-status" name="status"><option value="watched"${m.status!=="watchlist"?" selected":""}>Watched</option><option value="watchlist"${m.status==="watchlist"?" selected":""}>Watchlist</option></select></div>
      <div class="f"><label for="f-type">Type</label><select id="f-type" name="type">${typeOpts.map(t=>`<option${t===m.type?" selected":""}>${esc(t)}</option>`).join("")}</select></div>
-     ${f("rating","Your rating /10","number")}${f("watched","Watched on","date")}
+     ${f("rating","Your rating /10 (one decimal, e.g. 7.5)")}${f("watched","Watched on","date")}
      ${f("year","Release year","number")}${f("runtime","Runtime (min)","number")}
      ${f("director","Director","text","full")}${f("cast","Main cast","text","full")}
      ${f("genres","Genres")}${f("basedOn","Based on")}
@@ -548,7 +549,7 @@ function drawSheet(){
 }
 function readForm(){
   const fd=new FormData($("#mf"));const o={};for(const [k,v] of fd)o[k]=typeof v==="string"?v.trim():v;
-  const num=(v,int)=>v===""||v==null?null:(int?parseInt(v,10):Math.max(0,Math.min(10,parseFloat(String(v).replace(",",".")))));
+  const num=(v,int)=>{if(v===""||v==null)return null;const n=int?parseInt(v,10):score(v);return Number.isFinite(n)?n:null};
   o.rating=num(o.rating);o.year=num(o.year,true);o.runtime=num(o.runtime,true);o.watched=o.watched||null;return o}
 async function writeMovie(id,data){const {id:_,...cur}=S.movies.find(m=>m.id===id)||{};await S.db.collection("movies").doc(id).set({...BLANK,...cur,...data})}
 async function saveSheet(){
@@ -574,7 +575,7 @@ function drawAdd(step,found,err){
      ${found.awards?`<div class="meta" style="white-space:normal">${esc(found.awards)}</div>`:""}</div></div>
    ${found.confident||found.pending?"":`<p class="note" style="color:var(--bad)">This might not be the right title. Go back and add the year (for example "The Debut 2026"), or save and fix it later.</p>`}
    <form id="af" class="form">
-     ${found.dest==="watchlist"?"":`<div class="f full"><label for="a-rating">Your rating out of 10</label><input id="a-rating" type="number" min="0" max="10" step="0.1" inputmode="decimal" placeholder="7.5" required></div>`}
+     ${found.dest==="watchlist"?"":`<div class="f full"><label for="a-rating">Your rating out of 10</label><input id="a-rating" type="text" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9])?" placeholder="7.5" required></div>`}
      <div class="f full"><label for="a-rec">Did anyone recommend it?</label><input id="a-rec" autocomplete="off" placeholder="Leave empty if no one did" list="recs"></div>
      <datalist id="recs">${[...new Set(S.movies.flatMap(m=>(m.recommendedBy||"").split(",").map(x=>x.trim())).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
    </form>
@@ -602,7 +603,7 @@ const lookupService={async find(typed){
 async function saveNew(f){
   const wl=f.dest==="watchlist";let rating=null;
   if(!wl){const rv=$("#a-rating").value.trim();if(rv===""){$("#a-rating").focus();toast("Add your rating");return}
-    rating=Math.max(0,Math.min(10,parseFloat(rv.replace(",","."))));if(!Number.isFinite(rating)){$("#a-rating").focus();toast("Type a number from 0 to 10");return}}
+    rating=score(rv);if(!Number.isFinite(rating)){$("#a-rating").focus();toast("Type a number from 0 to 10");return}}
   const data={...BLANK,title:f.title,year:Number.isFinite(+f.year)&&f.year?+f.year:null,type:TYPES.includes(f.type)?f.type:"Movie",director:f.director||"",cast:f.cast||"",
     runtime:Number.isFinite(+f.runtime)&&f.runtime?+f.runtime:null,awards:f.awards||"",poster:f.poster||"",basedOn:f.basedOn||"",genres:f.genres||"",synopsis:f.synopsis||"",...(f.jw?{jw:f.jw}:{}),...(f.streaming?{streaming:f.streaming}:{}),
     rating,recommendedBy:$("#a-rec").value.trim(),...(f.pending?{pending:true}:{}),watched:wl?null:new Date().toISOString().slice(0,10),status:wl?"watchlist":"watched",addedAt:new Date().toISOString()};
