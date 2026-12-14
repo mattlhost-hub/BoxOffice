@@ -571,7 +571,9 @@ function drawAdd(step,found,err){
   S.open="__add";
   const body=step===1?`
    <h2>Add a film</h2><p class="note" style="margin:4px 0 16px">Type the title and choose where it goes. Box Office looks up the year, director, cast, runtime, poster and where to stream it. Offline, it saves the title and fills in the rest when you're back online.</p>
-   <form id="af" class="form"><div class="f full"><label for="a-title">Title</label><input id="a-title" autocomplete="off" placeholder="e.g. Conclave" value="${esc(found?.typed||"")}" required><div id="aDup"></div></div></form>
+   <form id="af" class="form"><div class="f full"><label for="a-title">Title</label><input id="a-title" autocomplete="off" placeholder="e.g. Conclave" value="${esc(found?.typed||"")}" required><div id="aDup"></div></div>
+     <div class="f full"><label>Movie or TV show?</label><div class="seg" role="group" aria-label="Movie or TV show" id="aKind"><button type="button" data-k="movie" aria-pressed="${(found?.kind||"movie")==="movie"}">Movie</button><button type="button" data-k="tv" aria-pressed="${found?.kind==="tv"}">TV show</button></div></div>
+     <div class="f full" id="aSeasonRow"${found?.kind==="tv"?"":" hidden"}><label for="a-season1">Which season? Each season is its own entry</label><input id="a-season1" type="text" inputmode="numeric" autocomplete="off" value="${found?.season||1}"></div></form>
    ${err?`<p class="note" style="color:var(--bad)">${esc(err)}</p>`:""}
    <div class="actions"><button class="btn primary" id="aRank">Add to Ranking</button><button class="btn" id="aWatch">Add to Watchlist</button><button class="btn ghost" id="aCancel">Cancel</button></div>
 `
@@ -593,21 +595,22 @@ function drawAdd(step,found,err){
    <div class="actions"><button class="btn primary" id="aSave">${findDup(isSeries(found)?{...found,season:found.season||1}:found)?"Add anyway":found.dest==="watchlist"?"Add to my watchlist":"Add to my ranking"}</button><button class="btn ghost" id="aBack">Back</button></div>`;
   $("#layer").innerHTML=`<div class="scrim" id="scrim"></div><aside class="sheet" role="dialog" aria-modal="true" aria-label="Add a film"><button class="btn ghost x" id="close" aria-label="Close" style="float:right">✕</button>${body}</aside>`;
   $("#scrim").onclick=closeSheet;$("#close").onclick=closeSheet;document.addEventListener("keydown",escClose);
-  if(step===1){const chk=()=>{$("#aDup").innerHTML=dupNote(findDup({title:$("#a-title").value}))};$("#a-title").oninput=chk;chk();$("#aCancel").onclick=closeSheet;const go=dest=>lookup($("#a-title").value.trim(),dest);$("#aRank").onclick=()=>go("ranking");$("#aWatch").onclick=()=>go("watchlist");$("#af").onsubmit=e=>{e.preventDefault();go(found?.dest||"ranking")};setTimeout(()=>$("#a-title").focus(),0)}
+  if(step===1){const chk=()=>{$("#aDup").innerHTML=dupNote(findDup({title:$("#a-title").value}))};$("#a-title").oninput=chk;chk();$("#aCancel").onclick=closeSheet;let kind=found?.kind||"movie";const kb=[...document.querySelectorAll("#aKind button")];kb.forEach(b=>b.onclick=()=>{kind=b.dataset.k;kb.forEach(x=>x.setAttribute("aria-pressed",String(x===b)));$("#aSeasonRow").hidden=kind!=="tv";if(kind==="tv")$("#a-season1").focus()});
+    const go=dest=>lookup($("#a-title").value.trim(),dest,{kind,season:kind==="tv"?(parseInt($("#a-season1").value,10)||1):null});$("#aRank").onclick=()=>go("ranking");$("#aWatch").onclick=()=>go("watchlist");$("#af").onsubmit=e=>{e.preventDefault();go(found?.dest||"ranking")};setTimeout(()=>$("#a-title").focus(),0)}
   else{$("#aBack").onclick=()=>drawAdd(1,found);if($("#a-season"))$("#a-season").oninput=()=>{const n=parseInt($("#a-season").value,10);const d=findDup({...found,season:n>0?n:1});$("#aDup2").innerHTML=dupNote(d);$("#aSave").textContent=d?"Add anyway":found.dest==="watchlist"?"Add to my watchlist":"Add to my ranking"};const sv=()=>saveNew(found);$("#aSave").onclick=sv;$("#af").onsubmit=e=>{e.preventDefault();sv()};setTimeout(()=>($("#a-rating")||$("#a-rec")).focus(),0)}
 }
-async function lookup(typed,dest){
+async function lookup(typed,dest,opt={}){
   if(!typed){$("#a-title").focus();return}
-  const so=seasonOf(typed),season=so?so.season:null;if(so)typed=so.show;
+  const so=seasonOf(typed);if(so)typed=so.show;const kind=so?"tv":(opt.kind||"movie");const season=kind==="tv"?(so?so.season:(opt.season||1)):null;
   const btn=dest==="watchlist"?$("#aWatch"):$("#aRank");$("#aRank").disabled=$("#aWatch").disabled=true;btn.textContent="Looking it up…";
-  const later=()=>drawAdd(2,{typed,dest,title:season?`${typed} S${season}`:typed,pending:true});
+  const later=()=>drawAdd(2,{typed,dest,kind,season,title:season?`${typed} S${season}`:typed,...(season?{type:"TV Series"}:{}),pending:true});
   if(!navigator.onLine)return later();
-  try{const r=await S.sample.find(typed);drawAdd(2,{...r,typed,dest,title:r.title||typed,...(season?{season,type:isSeries(r)?r.type:"TV Series"}:{})})}
+  try{const r=await S.sample.find(typed,kind);drawAdd(2,{...r,typed,dest,kind,title:r.title||typed,...(kind==="tv"?{season,type:isSeries(r)?r.type:"TV Series"}:{type:isSeries(r)?"Movie":r.type})})}
   catch(e){if(e instanceof TypeError||e.message==="lookup-failed")return later();
-    drawAdd(1,{typed,dest},"Couldn't find that title. Check the spelling, or add the year (for example \"Fjord 2026\").")}
+    drawAdd(1,{typed,dest,kind,season},"Couldn't find that title. Check the spelling, or add the year (for example \"Fjord 2026\").")}
 }
-const lookupService={async find(typed){
-  const res=await fetch("/.netlify/functions/lookup?q="+encodeURIComponent(typed));
+const lookupService={async find(typed,kind){
+  const res=await fetch("/.netlify/functions/lookup?q="+encodeURIComponent(typed)+(kind?"&kind="+kind:""));
   let d={};try{d=await res.json()}catch(e){}
   if(!res.ok)throw new Error(d.error||"lookup-failed");
   return d}};
