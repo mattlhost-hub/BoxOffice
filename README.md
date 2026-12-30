@@ -23,3 +23,7 @@ This is the standalone version. It runs in any browser with no sign-in and no se
 - **Streaming info:** the "where to watch" details for NL and FR were last checked on 1 December 2026 and don't update automatically.
 
 The original version, built as a Claude artifact, is in the first commit of this repository.
+
+## Claude artifact copy
+
+`artifact/index.html` is the source of the Box Office page Matt uses on claude.ai (since 2026-12-17). It reads its list from the artifact's own database, so it only works there, and it is separate from the standalone `index.html` above.
